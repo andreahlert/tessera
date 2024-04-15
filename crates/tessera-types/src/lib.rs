@@ -1,0 +1,7 @@
+//! Shared types for Tessera.
+//!
+//! This crate is the vocabulary the control plane, the agent and the CLI all
+//! speak. It deliberately holds no I/O and no async: it is the place where the
+//! domain model lives and where the workload state machine is enforced.
+
+pub mod ids;

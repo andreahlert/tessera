@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/tessera-types"]
+
+[workspace.package]
+edition = "2021"
+license = "MPL-2.0"
+authors = ["André Ahlert <andre@aex.partners>"]
+repository = "https://github.com/ahlert/tessera"
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde", "clock"] }
+thiserror = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+schemars = { version = "0.8", features = ["uuid1", "chrono"] }
+reqwest = { version = "0.11", features = ["json"] }
+clap = { version = "4", features = ["derive"] }
+
+tessera-types = { path = "crates/tessera-types" }
+
+[profile.release]
+lto = "thin"
