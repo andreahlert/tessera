@@ -5,3 +5,7 @@
 //! domain model lives and where the workload state machine is enforced.
 
 pub mod ids;
+pub mod node;
+
+pub use ids::{NodeId, WorkloadId};
+pub use node::{Node, NodeState};
