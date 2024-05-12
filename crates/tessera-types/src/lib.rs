@@ -6,6 +6,8 @@
 
 pub mod ids;
 pub mod node;
+pub mod workload;
 
 pub use ids::{NodeId, WorkloadId};
 pub use node::{Node, NodeState};
+pub use workload::{Workload, WorkloadSpec, WorkloadState};
