@@ -128,6 +128,60 @@ impl Workload {
             updated_at: now,
         }
     }
+
+    /// Move the workload to `to`, enforcing the state machine.
+    ///
+    /// This is the only sanctioned way to change `state`. It checks the edge,
+    /// stamps `updated_at`, and keeps the placement invariants:
+    ///
+    /// * moving to `Scheduled` clears any prior `last_error` (a reschedule is
+    ///   a fresh attempt);
+    /// * leaving a placed state for `Pending` drops `assigned_node`.
+    ///
+    /// It does *not* set `assigned_node` on the way in; use [`Workload::schedule_on`]
+    /// for that, so a placed state always has a node.
+    pub fn transition_to(
+        &mut self,
+        to: WorkloadState,
+        now: DateTime<Utc>,
+    ) -> Result<(), crate::state::TransitionError> {
+        self.state.check_transition(to)?;
+        self.state = to;
+        self.updated_at = now;
+        if to == WorkloadState::Scheduled {
+            self.last_error = None;
+        }
+        if to == WorkloadState::Pending {
+            self.assigned_node = None;
+        }
+        Ok(())
+    }
+
+    /// Place the workload on `node` and move it to `Scheduled`.
+    ///
+    /// This is the entry edge into the placed states; binding the node and the
+    /// transition together means a `Scheduled` workload always has an
+    /// `assigned_node`.
+    pub fn schedule_on(
+        &mut self,
+        node: NodeId,
+        now: DateTime<Utc>,
+    ) -> Result<(), crate::state::TransitionError> {
+        self.transition_to(WorkloadState::Scheduled, now)?;
+        self.assigned_node = Some(node);
+        Ok(())
+    }
+
+    /// Move the workload to `Failed` and record why.
+    pub fn fail(
+        &mut self,
+        reason: impl Into<String>,
+        now: DateTime<Utc>,
+    ) -> Result<(), crate::state::TransitionError> {
+        self.transition_to(WorkloadState::Failed, now)?;
+        self.last_error = Some(reason.into());
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -158,5 +212,51 @@ mod tests {
     fn spec_builder_appends_args() {
         let spec = WorkloadSpec::command("echo").arg("hello").arg("world");
         assert_eq!(spec.args, ["hello", "world"]);
+    }
+
+    #[test]
+    fn transition_to_enforces_the_state_machine() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        assert!(wl.transition_to(WorkloadState::Running, Utc::now()).is_err());
+        assert_eq!(wl.state, WorkloadState::Pending, "rejected move leaves state intact");
+    }
+
+    #[test]
+    fn schedule_on_places_the_workload() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        let node = NodeId::new();
+        wl.schedule_on(node, Utc::now()).unwrap();
+        assert_eq!(wl.state, WorkloadState::Scheduled);
+        assert_eq!(wl.assigned_node, Some(node));
+    }
+
+    #[test]
+    fn fail_records_the_reason() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.fail("exec format error", Utc::now()).unwrap();
+        assert_eq!(wl.state, WorkloadState::Failed);
+        assert_eq!(wl.last_error.as_deref(), Some("exec format error"));
+    }
+
+    #[test]
+    fn rescheduling_clears_the_prior_error() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.fail("node lost", Utc::now()).unwrap();
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        assert!(wl.last_error.is_none());
+    }
+
+    #[test]
+    fn updated_at_advances_on_a_transition() {
+        let t0 = Utc::now();
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), t0);
+        let t1 = t0 + chrono::Duration::seconds(5);
+        wl.schedule_on(NodeId::new(), t1).unwrap();
+        assert_eq!(wl.updated_at, t1);
+        assert_eq!(wl.created_at, t0);
     }
 }
