@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/tessera-types"]
+members = ["crates/tessera-types", "crates/tessera-control"]
 
 [workspace.package]
 edition = "2021"
@@ -21,6 +21,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 schemars = { version = "0.8", features = ["uuid1", "chrono"] }
 reqwest = { version = "0.11", features = ["json"] }
 clap = { version = "4", features = ["derive"] }
+dropshot = "0.17"
+rusqlite = { version = "0.39", features = ["bundled"] }
 
 tessera-types = { path = "crates/tessera-types" }
 

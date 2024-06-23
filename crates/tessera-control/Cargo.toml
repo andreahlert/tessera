@@ -1,0 +1,28 @@
+[package]
+name = "tessera-control"
+version = "0.1.0"
+description = "Tessera control plane: HTTP API, store and reconciliation loop."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "tessera_control"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tessera-control"
+path = "src/main.rs"
+
+[dependencies]
+tessera-types.workspace = true
+tokio.workspace = true
+dropshot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
