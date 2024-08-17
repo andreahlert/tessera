@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
-use tessera_types::{Node, NodeId, NodeState};
+use tessera_types::{Node, NodeId, NodeState, Workload, WorkloadId, WorkloadSpec, WorkloadState};
 
 use super::Store;
 
@@ -28,6 +28,17 @@ CREATE TABLE IF NOT EXISTS nodes (
     state          TEXT NOT NULL,
     registered_at  TEXT NOT NULL,
     last_heartbeat TEXT
+);
+
+CREATE TABLE IF NOT EXISTS workloads (
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    spec          TEXT NOT NULL,
+    state         TEXT NOT NULL,
+    assigned_node TEXT,
+    last_error    TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
 );
 ";
 
@@ -109,6 +120,142 @@ impl Store for SqliteStore {
             ],
         )?;
         Ok(())
+    }
+
+    fn list_workloads(&self) -> Result<Vec<Workload>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, name, spec, state, assigned_node, last_error, created_at, updated_at \
+             FROM workloads ORDER BY created_at",
+        )?;
+        let rows = stmt.query_map([], read_workload_row)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(workload_from_row(row?)?);
+        }
+        Ok(out)
+    }
+
+    fn get_workload(&self, id: WorkloadId) -> Result<Option<Workload>> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let mut stmt = conn.prepare(
+            "SELECT id, name, spec, state, assigned_node, last_error, created_at, updated_at \
+             FROM workloads WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query_map([id.as_uuid().to_string()], read_workload_row)?;
+        match rows.next() {
+            Some(row) => Ok(Some(workload_from_row(row?)?)),
+            None => Ok(None),
+        }
+    }
+
+    fn upsert_workload(&self, workload: &Workload) -> Result<()> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let spec = serde_json::to_string(&workload.spec).context("serializing workload spec")?;
+        conn.execute(
+            "INSERT INTO workloads \
+               (id, name, spec, state, assigned_node, last_error, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+             ON CONFLICT(id) DO UPDATE SET \
+               name = excluded.name, \
+               spec = excluded.spec, \
+               state = excluded.state, \
+               assigned_node = excluded.assigned_node, \
+               last_error = excluded.last_error, \
+               created_at = excluded.created_at, \
+               updated_at = excluded.updated_at",
+            params![
+                workload.id.as_uuid().to_string(),
+                workload.name,
+                spec,
+                workload_state_to_db(workload.state),
+                workload.assigned_node.map(|n| n.as_uuid().to_string()),
+                workload.last_error,
+                workload.created_at.to_rfc3339(),
+                workload.updated_at.to_rfc3339(),
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn delete_workload(&self, id: WorkloadId) -> Result<bool> {
+        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let affected = conn.execute(
+            "DELETE FROM workloads WHERE id = ?1",
+            [id.as_uuid().to_string()],
+        )?;
+        Ok(affected > 0)
+    }
+}
+
+/// Columns of one `workloads` row, still as stored strings.
+type WorkloadRow = (
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    String,
+);
+
+/// Pull the eight raw columns out of a workload row.
+fn read_workload_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<WorkloadRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+        row.get(7)?,
+    ))
+}
+
+/// Convert a raw workload row into a typed [`Workload`].
+fn workload_from_row(row: WorkloadRow) -> Result<Workload> {
+    let (id, name, spec, state, assigned_node, last_error, created_at, updated_at) = row;
+    let spec: WorkloadSpec =
+        serde_json::from_str(&spec).with_context(|| format!("bad workload spec for {id:?}"))?;
+    let assigned_node = assigned_node
+        .map(|n| NodeId::from_str(&n).map_err(|e| anyhow!("bad assigned node {n:?}: {e}")))
+        .transpose()?;
+    Ok(Workload {
+        id: WorkloadId::from_str(&id).map_err(|e| anyhow!("bad workload id {id:?}: {e}"))?,
+        name,
+        spec,
+        state: workload_state_from_db(&state)?,
+        assigned_node,
+        last_error,
+        created_at: parse_ts(&created_at)?,
+        updated_at: parse_ts(&updated_at)?,
+    })
+}
+
+fn workload_state_to_db(state: WorkloadState) -> &'static str {
+    match state {
+        WorkloadState::Pending => "pending",
+        WorkloadState::Scheduled => "scheduled",
+        WorkloadState::Provisioning => "provisioning",
+        WorkloadState::Running => "running",
+        WorkloadState::Stopping => "stopping",
+        WorkloadState::Stopped => "stopped",
+        WorkloadState::Failed => "failed",
+    }
+}
+
+fn workload_state_from_db(s: &str) -> Result<WorkloadState> {
+    match s {
+        "pending" => Ok(WorkloadState::Pending),
+        "scheduled" => Ok(WorkloadState::Scheduled),
+        "provisioning" => Ok(WorkloadState::Provisioning),
+        "running" => Ok(WorkloadState::Running),
+        "stopping" => Ok(WorkloadState::Stopping),
+        "stopped" => Ok(WorkloadState::Stopped),
+        "failed" => Ok(WorkloadState::Failed),
+        other => Err(anyhow!("unknown workload state {other:?}")),
     }
 }
 

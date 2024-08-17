@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use anyhow::Result;
-use tessera_types::{Node, NodeId};
+use tessera_types::{Node, NodeId, Workload, WorkloadId};
 
 use super::Store;
 
@@ -14,6 +14,7 @@ use super::Store;
 #[derive(Default)]
 pub struct MemoryStore {
     nodes: Mutex<HashMap<NodeId, Node>>,
+    workloads: Mutex<HashMap<WorkloadId, Workload>>,
 }
 
 impl MemoryStore {
@@ -40,5 +41,28 @@ impl Store for MemoryStore {
         let mut nodes = self.nodes.lock().expect("nodes mutex poisoned");
         nodes.insert(node.id, node.clone());
         Ok(())
+    }
+
+    fn list_workloads(&self) -> Result<Vec<Workload>> {
+        let workloads = self.workloads.lock().expect("workloads mutex poisoned");
+        let mut out: Vec<Workload> = workloads.values().cloned().collect();
+        out.sort_by_key(|w| w.created_at);
+        Ok(out)
+    }
+
+    fn get_workload(&self, id: WorkloadId) -> Result<Option<Workload>> {
+        let workloads = self.workloads.lock().expect("workloads mutex poisoned");
+        Ok(workloads.get(&id).cloned())
+    }
+
+    fn upsert_workload(&self, workload: &Workload) -> Result<()> {
+        let mut workloads = self.workloads.lock().expect("workloads mutex poisoned");
+        workloads.insert(workload.id, workload.clone());
+        Ok(())
+    }
+
+    fn delete_workload(&self, id: WorkloadId) -> Result<bool> {
+        let mut workloads = self.workloads.lock().expect("workloads mutex poisoned");
+        Ok(workloads.remove(&id).is_some())
     }
 }
