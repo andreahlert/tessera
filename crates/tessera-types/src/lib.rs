@@ -7,9 +7,11 @@
 pub mod ids;
 pub mod node;
 pub mod state;
+pub mod wire;
 pub mod workload;
 
 pub use ids::{NodeId, WorkloadId};
 pub use node::{Node, NodeState};
 pub use state::TransitionError;
+pub use wire::{CreateWorkloadRequest, RegisterNodeRequest};
 pub use workload::{Workload, WorkloadSpec, WorkloadState};

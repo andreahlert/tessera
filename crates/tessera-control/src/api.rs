@@ -11,18 +11,9 @@ use dropshot::{
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tessera_types::{Node, NodeId, Workload, WorkloadId, WorkloadSpec};
+use tessera_types::{CreateWorkloadRequest, Node, NodeId, RegisterNodeRequest, Workload, WorkloadId};
 
 use crate::context::ControlContext;
-
-/// Body of `POST /nodes`: what an agent supplies to register itself.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-pub struct RegisterNodeRequest {
-    /// Human-readable name, usually the hostname.
-    pub name: String,
-    /// Address the control plane can reach the agent on, `host:port`.
-    pub address: String,
-}
 
 /// Path parameters for endpoints addressing a single node.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -96,15 +87,6 @@ async fn get_node(
 fn parse_node_id(raw: &str) -> Result<NodeId, HttpError> {
     raw.parse()
         .map_err(|_| HttpError::for_bad_request(None, format!("malformed node id: {raw}")))
-}
-
-/// Body of `POST /workloads`: the desired workload an operator declares.
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-pub struct CreateWorkloadRequest {
-    /// Human-readable name.
-    pub name: String,
-    /// What to run.
-    pub spec: WorkloadSpec,
 }
 
 /// Path parameters for endpoints addressing a single workload.
