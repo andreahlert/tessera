@@ -5,7 +5,7 @@
 //! have a single home.
 
 use anyhow::{Context, Result};
-use tessera_types::{Node, RegisterNodeRequest};
+use tessera_types::{Node, NodeId, RegisterNodeRequest};
 
 /// A client for one control plane.
 #[derive(Clone)]
@@ -43,6 +43,20 @@ impl ControlClient {
             .json::<Node>()
             .await
             .context("decoding the registered node")
+    }
+
+    /// Send a heartbeat for `node_id`, telling the control plane the node is
+    /// still alive.
+    pub async fn heartbeat(&self, node_id: NodeId) -> Result<()> {
+        let url = format!("{}/nodes/{}/heartbeat", self.base_url, node_id.as_uuid());
+        self.http
+            .post(&url)
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?
+            .error_for_status()
+            .context("control plane rejected heartbeat")?;
+        Ok(())
     }
 }
 

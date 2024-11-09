@@ -7,11 +7,13 @@
 
 use dropshot::{
     endpoint, ApiDescription, HttpError, HttpResponseCreated, HttpResponseDeleted,
-    HttpResponseOk, Path, RequestContext, TypedBody,
+    HttpResponseOk, HttpResponseUpdatedNoContent, Path, RequestContext, TypedBody,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
-use tessera_types::{CreateWorkloadRequest, Node, NodeId, RegisterNodeRequest, Workload, WorkloadId};
+use tessera_types::{
+    CreateWorkloadRequest, Node, NodeId, NodeState, RegisterNodeRequest, Workload, WorkloadId,
+};
 
 use crate::context::ControlContext;
 
@@ -81,6 +83,32 @@ async fn get_node(
         .map_err(internal_error)?
         .ok_or_else(|| HttpError::for_not_found(None, format!("no node {id}")))?;
     Ok(HttpResponseOk(node))
+}
+
+/// `POST /nodes/{node_id}/heartbeat` — record that a node is alive.
+///
+/// The agent calls this on its heartbeat interval. The control plane stamps
+/// the arrival time and marks the node `Online`; the failure detector later
+/// reads that timestamp to decide when a node has gone silent.
+#[endpoint {
+    method = POST,
+    path = "/nodes/{node_id}/heartbeat",
+    tags = ["nodes"],
+}]
+async fn node_heartbeat(
+    rqctx: RequestContext<ControlContext>,
+    path: Path<NodePath>,
+) -> Result<HttpResponseUpdatedNoContent, HttpError> {
+    let id = parse_node_id(&path.into_inner().node_id)?;
+    let store = &rqctx.context().store;
+    let mut node = store
+        .get_node(id)
+        .map_err(internal_error)?
+        .ok_or_else(|| HttpError::for_not_found(None, format!("no node {id}")))?;
+    node.last_heartbeat = Some(chrono::Utc::now());
+    node.state = NodeState::Online;
+    store.upsert_node(&node).map_err(internal_error)?;
+    Ok(HttpResponseUpdatedNoContent())
 }
 
 /// Parse a node id from a path segment, accepting the `node-` prefixed form.
@@ -204,6 +232,7 @@ pub fn api() -> ApiDescription<ControlContext> {
     api.register(list_nodes).expect("list_nodes registration");
     api.register(register_node).expect("register_node registration");
     api.register(get_node).expect("get_node registration");
+    api.register(node_heartbeat).expect("node_heartbeat registration");
     api.register(list_workloads).expect("list_workloads registration");
     api.register(create_workload).expect("create_workload registration");
     api.register(get_workload).expect("get_workload registration");

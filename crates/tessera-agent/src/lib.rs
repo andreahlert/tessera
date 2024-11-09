@@ -8,4 +8,5 @@
 //! The crate is a library plus a thin `main`, so the client and the agent loop
 //! can be tested without spawning a process.
 
+pub mod agent;
 pub mod client;
