@@ -8,6 +8,7 @@
 pub mod api;
 pub mod context;
 pub mod openapi;
+pub mod reconciler;
 pub mod store;
 
 pub use context::ControlContext;
