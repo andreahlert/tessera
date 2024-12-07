@@ -20,6 +20,8 @@
 //! rescheduling their workloads is layered on later, in the same style.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -78,6 +80,30 @@ pub fn reconcile(store: &dyn Store, now: DateTime<Utc>) -> Result<ReconcileOutco
         }
     }
     Ok(outcome)
+}
+
+/// Run [`reconcile`] forever on a timer.
+///
+/// The loop owns its own `Arc` to the store, the same store the API handlers
+/// write to, so an operator's `POST /workloads` is picked up on the next tick.
+/// A failed pass is logged and the loop continues: one bad pass must not stop
+/// the control plane from converging later.
+pub async fn run_loop(store: Arc<dyn Store>, interval: Duration) {
+    let mut ticker = tokio::time::interval(interval);
+    loop {
+        ticker.tick().await;
+        match reconcile(store.as_ref(), Utc::now()) {
+            Ok(outcome) if outcome.is_noop() => {
+                tracing::debug!("reconcile pass: converged")
+            }
+            Ok(outcome) => tracing::info!(
+                scheduled = outcome.scheduled,
+                unschedulable = outcome.unschedulable,
+                "reconcile pass"
+            ),
+            Err(error) => tracing::error!(error = %error, "reconcile pass failed"),
+        }
+    }
 }
 
 /// Count, per node, the workloads currently placed on it.
