@@ -399,6 +399,49 @@
         ]
       }
     },
+    "/nodes/{node_id}/assignments": {
+      "get": {
+        "description": "The agent polls this to learn what it should be running. The control plane returns every workload assigned to the node regardless of state; the agent decides what to do with each (start a `Scheduled` one, tear down a `Stopping` one).",
+        "operationId": "node_assignments",
+        "parameters": [
+          {
+            "description": "The node's id.",
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Workload"
+                  },
+                  "title": "Array_of_Workload",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "`GET /nodes/{node_id}/assignments` — workloads placed on this node.",
+        "tags": [
+          "nodes"
+        ]
+      }
+    },
     "/nodes/{node_id}/heartbeat": {
       "post": {
         "description": "The agent calls this on its heartbeat interval. The control plane stamps the arrival time and marks the node `Online`; the failure detector later reads that timestamp to decide when a node has gone silent.",
