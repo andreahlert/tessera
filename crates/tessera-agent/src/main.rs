@@ -1,11 +1,13 @@
 //! `tessera-agent` binary entry point.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::Parser;
-use tessera_agent::agent::run_heartbeat;
+use tessera_agent::agent::{run_heartbeat, run_workload_loop};
 use tessera_agent::client::ControlClient;
+use tessera_agent::executor::Executor;
 use tessera_types::RegisterNodeRequest;
 
 /// Command-line arguments for the agent.
@@ -27,6 +29,10 @@ struct Args {
     /// Seconds between heartbeats.
     #[arg(long, env = "TESSERA_HEARTBEAT_SECS", default_value_t = 5)]
     heartbeat_secs: u64,
+
+    /// Seconds between assignment polls.
+    #[arg(long, env = "TESSERA_POLL_SECS", default_value_t = 2)]
+    poll_secs: u64,
 }
 
 #[tokio::main]
@@ -49,7 +55,20 @@ async fn main() -> Result<()> {
         .await?;
     tracing::info!(node_id = %node.id, name = %node.name, "registered with control plane");
 
-    run_heartbeat(client, node.id, Duration::from_secs(args.heartbeat_secs)).await;
+    let executor = Arc::new(Executor::new());
+    let heartbeat = tokio::spawn(run_heartbeat(
+        client.clone(),
+        node.id,
+        Duration::from_secs(args.heartbeat_secs),
+    ));
+    let workloads = tokio::spawn(run_workload_loop(
+        client,
+        executor,
+        node.id,
+        Duration::from_secs(args.poll_secs),
+    ));
 
+    // Neither loop returns on its own; this awaits until one task panics.
+    tokio::try_join!(heartbeat, workloads)?;
     Ok(())
 }
