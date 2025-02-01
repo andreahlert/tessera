@@ -182,7 +182,58 @@ impl Workload {
         self.last_error = Some(reason.into());
         Ok(())
     }
+
+    /// Apply an agent's observation, advancing the workload toward `observed`.
+    ///
+    /// An agent reports the state it sees its local process in; it does not
+    /// know, and should not need to know, which intermediate states the
+    /// control plane still has the workload in. So a report of `Running` for a
+    /// workload the control plane still has `Scheduled` walks the happy path
+    /// (`Scheduled -> Provisioning -> Running`) one legal edge at a time.
+    ///
+    /// A report matching the current state is a no-op. A report of `Failed`
+    /// fails the workload with `error`. A report that would move the workload
+    /// *backward* along the lifecycle is rejected as a [`TransitionError`]: an
+    /// observation never rewinds the desired state.
+    pub fn report_observed(
+        &mut self,
+        observed: WorkloadState,
+        error: Option<String>,
+        now: DateTime<Utc>,
+    ) -> Result<(), crate::state::TransitionError> {
+        if observed == self.state {
+            return Ok(());
+        }
+        if observed == WorkloadState::Failed {
+            return self.fail(error.unwrap_or_else(|| "workload failed".to_string()), now);
+        }
+        let position = |s| HAPPY_PATH.iter().position(|p| *p == s);
+        match (position(self.state), position(observed)) {
+            (Some(from), Some(to)) if to > from => {
+                for &next in &HAPPY_PATH[from + 1..=to] {
+                    self.transition_to(next, now)?;
+                }
+                Ok(())
+            }
+            _ => Err(crate::state::TransitionError {
+                from: self.state,
+                to: observed,
+            }),
+        }
+    }
 }
+
+/// The workload lifecycle in order, the spine [`Workload::report_observed`]
+/// walks. `Failed` is deliberately absent: it is reached by an edge from any
+/// live state, not by walking the spine.
+const HAPPY_PATH: [WorkloadState; 6] = [
+    WorkloadState::Pending,
+    WorkloadState::Scheduled,
+    WorkloadState::Provisioning,
+    WorkloadState::Running,
+    WorkloadState::Stopping,
+    WorkloadState::Stopped,
+];
 
 #[cfg(test)]
 mod tests {
@@ -248,6 +299,46 @@ mod tests {
         wl.fail("node lost", Utc::now()).unwrap();
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
         assert!(wl.last_error.is_none());
+    }
+
+    #[test]
+    fn report_observed_walks_the_happy_path() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        // The agent sees a live process; the control plane still has Scheduled.
+        wl.report_observed(WorkloadState::Running, None, Utc::now()).unwrap();
+        assert_eq!(wl.state, WorkloadState::Running);
+    }
+
+    #[test]
+    fn report_observed_matching_state_is_a_noop() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.report_observed(WorkloadState::Scheduled, None, Utc::now()).unwrap();
+        assert_eq!(wl.state, WorkloadState::Scheduled);
+    }
+
+    #[test]
+    fn report_observed_failed_records_the_error() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.report_observed(WorkloadState::Failed, Some("exit 1".into()), Utc::now())
+            .unwrap();
+        assert_eq!(wl.state, WorkloadState::Failed);
+        assert_eq!(wl.last_error.as_deref(), Some("exit 1"));
+    }
+
+    #[test]
+    fn report_observed_never_rewinds() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Running, Utc::now()).unwrap();
+        assert!(wl
+            .report_observed(WorkloadState::Scheduled, None, Utc::now())
+            .is_err());
+        assert_eq!(wl.state, WorkloadState::Running);
     }
 
     #[test]

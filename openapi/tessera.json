@@ -285,6 +285,29 @@
             "type": "string"
           }
         ]
+      },
+      "WorkloadStatusReport": {
+        "description": "Body of `POST /workloads/{id}/status`: an agent reporting what it observes.\n\nThe agent does not command the control plane through the state machine; it reports the state its local process is in, and the control plane advances the workload toward that observation along legal edges.",
+        "properties": {
+          "error": {
+            "default": null,
+            "description": "Why it failed, when `state` is `Failed`.",
+            "nullable": true,
+            "type": "string"
+          },
+          "state": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkloadState"
+              }
+            ],
+            "description": "The state the agent observes the workload to be in."
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
       }
     }
   },
@@ -604,6 +627,55 @@
           }
         },
         "summary": "`GET /workloads/{workload_id}` — one workload by id.",
+        "tags": [
+          "workloads"
+        ]
+      }
+    },
+    "/workloads/{workload_id}/status": {
+      "post": {
+        "description": "The agent calls this as it watches its local process: the workload came up, exited cleanly, or failed. The control plane advances the workload toward the reported state along legal edges; a report that would rewind the lifecycle is refused.",
+        "operationId": "report_workload_status",
+        "parameters": [
+          {
+            "description": "The workload's id.",
+            "in": "path",
+            "name": "workload_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkloadStatusReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workload"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "`POST /workloads/{workload_id}/status` — an agent reports observed state.",
         "tags": [
           "workloads"
         ]
