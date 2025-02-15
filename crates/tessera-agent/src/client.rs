@@ -5,7 +5,10 @@
 //! have a single home.
 
 use anyhow::{Context, Result};
-use tessera_types::{Node, NodeId, RegisterNodeRequest, Workload};
+use tessera_types::{
+    Node, NodeId, RegisterNodeRequest, Workload, WorkloadId, WorkloadState,
+    WorkloadStatusReport,
+};
 
 /// A client for one control plane.
 #[derive(Clone)]
@@ -60,6 +63,32 @@ impl ControlClient {
             .json::<Vec<Workload>>()
             .await
             .context("decoding assignments")
+    }
+
+    /// Report the observed state of `workload_id` to the control plane.
+    ///
+    /// `error` carries the failure reason when `state` is `Failed`; the
+    /// control plane advances the workload toward `state` along legal edges.
+    pub async fn report_status(
+        &self,
+        workload_id: WorkloadId,
+        state: WorkloadState,
+        error: Option<String>,
+    ) -> Result<()> {
+        let url = format!(
+            "{}/workloads/{}/status",
+            self.base_url,
+            workload_id.as_uuid()
+        );
+        self.http
+            .post(&url)
+            .json(&WorkloadStatusReport { state, error })
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?
+            .error_for_status()
+            .context("control plane rejected status report")?;
+        Ok(())
     }
 
     /// Send a heartbeat for `node_id`, telling the control plane the node is
