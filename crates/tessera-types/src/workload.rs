@@ -183,6 +183,23 @@ impl Workload {
         Ok(())
     }
 
+    /// Fail the workload because the node it ran on was lost, and unbind it
+    /// from that node.
+    ///
+    /// Clearing `assigned_node` is what tells a node loss apart from an
+    /// ordinary process failure: a `Failed` workload with no node is the
+    /// reconciler's signal to place it again somewhere healthy, whereas a
+    /// process that exited non-zero keeps its node and stays put.
+    pub fn fail_node_lost(
+        &mut self,
+        reason: impl Into<String>,
+        now: DateTime<Utc>,
+    ) -> Result<(), crate::state::TransitionError> {
+        self.fail(reason, now)?;
+        self.assigned_node = None;
+        Ok(())
+    }
+
     /// Apply an agent's observation, advancing the workload toward `observed`.
     ///
     /// An agent reports the state it sees its local process in; it does not
@@ -289,6 +306,16 @@ mod tests {
         wl.fail("exec format error", Utc::now()).unwrap();
         assert_eq!(wl.state, WorkloadState::Failed);
         assert_eq!(wl.last_error.as_deref(), Some("exec format error"));
+    }
+
+    #[test]
+    fn fail_node_lost_unbinds_the_node() {
+        let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
+        wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
+        wl.fail_node_lost("node offline", Utc::now()).unwrap();
+        assert_eq!(wl.state, WorkloadState::Failed);
+        assert!(wl.assigned_node.is_none(), "a lost node is unbound");
+        assert_eq!(wl.last_error.as_deref(), Some("node offline"));
     }
 
     #[test]
