@@ -32,3 +32,6 @@ anyhow.workspace = true
 tracing.workspace = true
 rusqlite.workspace = true
 semver.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
