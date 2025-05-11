@@ -8,10 +8,25 @@
 
 use std::path::PathBuf;
 
-/// Absolute path to the committed spec, resolved from this crate's manifest.
+/// Find the committed spec by walking up from the crate manifest until we
+/// find `openapi/tessera.json`. This is resilient to symlinks and different
+/// working directories.
 fn committed_spec_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../openapi/tessera.json")
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut dir = manifest_dir.as_path();
+    loop {
+        let candidate = dir.join("openapi/tessera.json");
+        if candidate.exists() {
+            return candidate;
+        }
+        match dir.parent() {
+            Some(parent) => dir = parent,
+            None => panic!(
+                "could not find openapi/tessera.json searching upward from {}",
+                manifest_dir.display()
+            ),
+        }
+    }
 }
 
 #[test]
