@@ -66,6 +66,18 @@ impl SqliteStore {
             conn: Mutex::new(conn),
         })
     }
+
+    /// Acquire the SQLite connection, recovering from a poisoned mutex.
+    ///
+    /// A poisoned mutex means a thread panicked while holding the lock.
+    /// Rather than propagate the panic, we log the incident and recover
+    /// the underlying connection so the control plane can keep running.
+    fn lock_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|poisoned| {
+            tracing::warn!("sqlite mutex was poisoned; recovering connection");
+            poisoned.into_inner()
+        })
+    }
 }
 
 /// Columns of one `nodes` row, still as stored strings.
@@ -73,7 +85,7 @@ type NodeRow = (String, String, String, String, String, Option<String>);
 
 impl Store for SqliteStore {
     fn list_nodes(&self) -> Result<Vec<Node>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT id, name, address, state, registered_at, last_heartbeat \
              FROM nodes ORDER BY registered_at",
@@ -87,7 +99,7 @@ impl Store for SqliteStore {
     }
 
     fn get_node(&self, id: NodeId) -> Result<Option<Node>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT id, name, address, state, registered_at, last_heartbeat \
              FROM nodes WHERE id = ?1",
@@ -100,7 +112,7 @@ impl Store for SqliteStore {
     }
 
     fn upsert_node(&self, node: &Node) -> Result<()> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         conn.execute(
             "INSERT INTO nodes (id, name, address, state, registered_at, last_heartbeat) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
@@ -123,7 +135,7 @@ impl Store for SqliteStore {
     }
 
     fn list_workloads(&self) -> Result<Vec<Workload>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT id, name, spec, state, assigned_node, last_error, created_at, updated_at \
              FROM workloads ORDER BY created_at",
@@ -137,7 +149,7 @@ impl Store for SqliteStore {
     }
 
     fn get_workload(&self, id: WorkloadId) -> Result<Option<Workload>> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let mut stmt = conn.prepare(
             "SELECT id, name, spec, state, assigned_node, last_error, created_at, updated_at \
              FROM workloads WHERE id = ?1",
@@ -150,7 +162,7 @@ impl Store for SqliteStore {
     }
 
     fn upsert_workload(&self, workload: &Workload) -> Result<()> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let spec = serde_json::to_string(&workload.spec).context("serializing workload spec")?;
         conn.execute(
             "INSERT INTO workloads \
@@ -179,7 +191,7 @@ impl Store for SqliteStore {
     }
 
     fn delete_workload(&self, id: WorkloadId) -> Result<bool> {
-        let conn = self.conn.lock().expect("sqlite mutex poisoned");
+        let conn = self.lock_conn();
         let affected = conn.execute(
             "DELETE FROM workloads WHERE id = ?1",
             [id.as_uuid().to_string()],
