@@ -6,8 +6,7 @@
 
 use anyhow::{Context, Result};
 use tessera_types::{
-    Node, NodeId, RegisterNodeRequest, Workload, WorkloadId, WorkloadState,
-    WorkloadStatusReport,
+    Node, NodeId, RegisterNodeRequest, Workload, WorkloadId, WorkloadState, WorkloadStatusReport,
 };
 
 /// A client for one control plane.

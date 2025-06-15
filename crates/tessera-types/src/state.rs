@@ -123,7 +123,15 @@ mod tests {
 
     #[test]
     fn self_transitions_are_not_edges() {
-        for s in [Pending, Scheduled, Provisioning, Running, Stopping, Failed, Stopped] {
+        for s in [
+            Pending,
+            Scheduled,
+            Provisioning,
+            Running,
+            Stopping,
+            Failed,
+            Stopped,
+        ] {
             assert!(!s.can_transition_to(s), "{s:?} should not list itself");
         }
     }

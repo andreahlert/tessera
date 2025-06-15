@@ -20,7 +20,11 @@ use crate::client::ControlClient;
 #[command(name = "tesseractl", about = "Operate a Tessera control plane")]
 struct Cli {
     /// Base URL of the control plane.
-    #[arg(long, env = "TESSERA_CONTROL_URL", default_value = "http://127.0.0.1:7000")]
+    #[arg(
+        long,
+        env = "TESSERA_CONTROL_URL",
+        default_value = "http://127.0.0.1:7000"
+    )]
     control_url: String,
 
     #[command(subcommand)]
@@ -87,8 +91,8 @@ async fn main() -> Result<()> {
 
 /// Read a workload definition from `file` and create it.
 async fn apply(client: &ControlClient, file: &PathBuf) -> Result<()> {
-    let raw = std::fs::read_to_string(file)
-        .with_context(|| format!("reading {}", file.display()))?;
+    let raw =
+        std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let req: CreateWorkloadRequest = serde_json::from_str(&raw)
         .with_context(|| format!("parsing {} as a workload definition", file.display()))?;
     let workload = client.create_workload(&req).await?;
@@ -105,7 +109,10 @@ async fn get(client: &ControlClient, kind: GetKind) -> Result<()> {
                 println!("no nodes registered");
             }
             for node in nodes {
-                println!("{}  {:<10}  {:<9?}  {}", node.id, node.name, node.state, node.address);
+                println!(
+                    "{}  {:<10}  {:<9?}  {}",
+                    node.id, node.name, node.state, node.address
+                );
             }
         }
         GetKind::Workloads => {
@@ -114,7 +121,13 @@ async fn get(client: &ControlClient, kind: GetKind) -> Result<()> {
                 println!("no workloads declared");
             }
             for wl in workloads {
-                println!("{}  {:<12}  {:<12?}  {}", wl.id, wl.name, wl.state, placement(&wl));
+                println!(
+                    "{}  {:<12}  {:<12?}  {}",
+                    wl.id,
+                    wl.name,
+                    wl.state,
+                    placement(&wl)
+                );
             }
         }
     }
@@ -133,7 +146,9 @@ fn placement(wl: &Workload) -> String {
 async fn describe(client: &ControlClient, kind: ItemKind, id: &str) -> Result<()> {
     let json = match kind {
         ItemKind::Node => {
-            let id: NodeId = id.parse().map_err(|_| anyhow::anyhow!("malformed node id: {id}"))?;
+            let id: NodeId = id
+                .parse()
+                .map_err(|_| anyhow::anyhow!("malformed node id: {id}"))?;
             serde_json::to_string_pretty(&client.get_node(id).await?)?
         }
         ItemKind::Workload => {
