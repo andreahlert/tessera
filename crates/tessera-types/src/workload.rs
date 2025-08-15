@@ -75,6 +75,20 @@ pub enum WorkloadState {
     Failed,
 }
 
+impl std::fmt::Display for WorkloadState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkloadState::Pending => write!(f, "pending"),
+            WorkloadState::Scheduled => write!(f, "scheduled"),
+            WorkloadState::Provisioning => write!(f, "provisioning"),
+            WorkloadState::Running => write!(f, "running"),
+            WorkloadState::Stopping => write!(f, "stopping"),
+            WorkloadState::Stopped => write!(f, "stopped"),
+            WorkloadState::Failed => write!(f, "failed"),
+        }
+    }
+}
+
 impl WorkloadState {
     /// Whether no further transition is possible from this state.
     pub fn is_terminal(&self) -> bool {
@@ -262,6 +276,17 @@ mod tests {
         assert_eq!(wl.state, WorkloadState::Pending);
         assert!(wl.assigned_node.is_none());
         assert!(!wl.state.is_placed());
+    }
+
+    #[test]
+    fn display_formats_states_in_snake_case() {
+        assert_eq!(WorkloadState::Pending.to_string(), "pending");
+        assert_eq!(WorkloadState::Scheduled.to_string(), "scheduled");
+        assert_eq!(WorkloadState::Provisioning.to_string(), "provisioning");
+        assert_eq!(WorkloadState::Running.to_string(), "running");
+        assert_eq!(WorkloadState::Stopping.to_string(), "stopping");
+        assert_eq!(WorkloadState::Stopped.to_string(), "stopped");
+        assert_eq!(WorkloadState::Failed.to_string(), "failed");
     }
 
     #[test]
