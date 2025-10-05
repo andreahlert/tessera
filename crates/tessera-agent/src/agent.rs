@@ -21,14 +21,29 @@ use crate::executor::Executor;
 /// blip should not take the agent down. If the control plane stays
 /// unreachable, it will mark the node offline on its own; the agent's job is
 /// only to keep trying.
+///
+/// After a failed heartbeat the next tick is delayed by an extra backoff
+/// so the agent does not hammer an unreachable control plane.
 pub async fn run_heartbeat(client: ControlClient, node_id: NodeId, interval: Duration) {
     let mut ticker = tokio::time::interval(interval);
+    let mut failures = 0u32;
     loop {
         ticker.tick().await;
         match client.heartbeat(node_id).await {
-            Ok(()) => tracing::debug!(node_id = %node_id, "heartbeat sent"),
+            Ok(()) => {
+                failures = 0;
+                tracing::debug!(node_id = %node_id, "heartbeat sent");
+            }
             Err(error) => {
-                tracing::warn!(node_id = %node_id, error = %error, "heartbeat failed")
+                failures += 1;
+                let backoff = Duration::from_secs(2_u64.pow(failures.min(5)));
+                tracing::warn!(
+                    node_id = %node_id,
+                    error = %error,
+                    ?backoff,
+                    "heartbeat failed, backing off"
+                );
+                tokio::time::sleep(backoff).await;
             }
         }
     }
