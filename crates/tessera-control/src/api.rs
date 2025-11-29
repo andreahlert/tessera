@@ -26,6 +26,9 @@ struct NodePath {
 }
 
 /// `GET /nodes` — every node the control plane knows about.
+///
+/// Returns nodes ordered by registration time, oldest first.
+/// The list includes nodes in every state (`Online`, `Unhealthy`, `Offline`).
 #[endpoint {
     method = GET,
     path = "/nodes",
@@ -63,6 +66,8 @@ async fn register_node(
 }
 
 /// `GET /nodes/{node_id}` — one node by id.
+///
+/// Returns `404 Not Found` if the node does not exist.
 #[endpoint {
     method = GET,
     path = "/nodes/{node_id}",
@@ -157,6 +162,9 @@ fn parse_workload_id(raw: &str) -> Result<WorkloadId, HttpError> {
 }
 
 /// `GET /workloads` — every workload in the desired state.
+///
+/// Returns workloads ordered by creation time, oldest first.
+/// Use `GET /workloads/{id}` for a single workload.
 #[endpoint {
     method = GET,
     path = "/workloads",
@@ -197,6 +205,8 @@ async fn create_workload(
 }
 
 /// `GET /workloads/{workload_id}` — one workload by id.
+///
+/// Returns `404 Not Found` if the workload does not exist.
 #[endpoint {
     method = GET,
     path = "/workloads/{workload_id}",
