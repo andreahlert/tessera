@@ -109,7 +109,10 @@ impl Store for SqliteStore {
         let mut rows = stmt.query_map([id.as_uuid().to_string()], read_node_row)?;
         match rows.next() {
             Some(row) => Ok(Some(node_from_row(row?)?)),
-            None => Ok(None),
+            None => {
+                tracing::debug!(node_id = %id, "node not found in store");
+                Ok(None)
+            }
         }
     }
 
@@ -162,7 +165,10 @@ impl Store for SqliteStore {
         let mut rows = stmt.query_map([id.as_uuid().to_string()], read_workload_row)?;
         match rows.next() {
             Some(row) => Ok(Some(workload_from_row(row?)?)),
-            None => Ok(None),
+            None => {
+                tracing::debug!(workload_id = %id, "workload not found in store");
+                Ok(None)
+            }
         }
     }
 
