@@ -54,6 +54,18 @@
         ],
         "type": "object"
       },
+      "HealthResponse": {
+        "description": "Body returned by `GET /health`.",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "Node": {
         "description": "A node registered with the control plane.",
         "properties": {
@@ -317,8 +329,37 @@
   },
   "openapi": "3.0.3",
   "paths": {
+    "/health": {
+      "get": {
+        "description": "Returns `200 OK` with a minimal JSON body when the control plane is responsive. The store is not queried: a node that is alive but has lost its database should still respond here so an operator can investigate.",
+        "operationId": "health_check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "`GET /health` — liveness probe for load balancers and orchestrators.",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/nodes": {
       "get": {
+        "description": "Returns nodes ordered by registration time, oldest first. The list includes nodes in every state (`Online`, `Unhealthy`, `Offline`).",
         "operationId": "list_nodes",
         "responses": {
           "200": {
@@ -386,6 +427,7 @@
     },
     "/nodes/{node_id}": {
       "get": {
+        "description": "Returns `404 Not Found` if the node does not exist.",
         "operationId": "get_node",
         "parameters": [
           {
@@ -499,6 +541,7 @@
     },
     "/workloads": {
       "get": {
+        "description": "Returns workloads ordered by creation time, oldest first. Use `GET /workloads/{id}` for a single workload.",
         "operationId": "list_workloads",
         "responses": {
           "200": {
@@ -596,6 +639,7 @@
         ]
       },
       "get": {
+        "description": "Returns `404 Not Found` if the workload does not exist.",
         "operationId": "get_workload",
         "parameters": [
           {
@@ -683,6 +727,9 @@
     }
   },
   "tags": [
+    {
+      "name": "health"
+    },
     {
       "name": "nodes"
     },
