@@ -1,0 +1,16 @@
+[package]
+name = "tessera-types"
+version = "0.1.0"
+description = "Shared types and the workload state machine for Tessera."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+schemars.workspace = true
