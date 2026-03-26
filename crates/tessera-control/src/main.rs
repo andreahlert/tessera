@@ -10,10 +10,12 @@ use std::sync::Arc;
 use dropshot::{ConfigDropshot, ConfigLogging, ConfigLoggingLevel, ServerBuilder};
 use tessera_control::api::api;
 use tessera_control::context::ControlContext;
-use tessera_control::store::MemoryStore;
+use tessera_control::store::SqliteStore;
 
-/// Address the control plane listens on.
-const BIND_ADDRESS: &str = "127.0.0.1:7000";
+/// Default listen address; override with `TESSERA_BIND`.
+const DEFAULT_BIND: &str = "127.0.0.1:7000";
+/// Default SQLite database path; override with `TESSERA_DB`.
+const DEFAULT_DB: &str = "tessera.db";
 
 #[tokio::main]
 async fn main() -> Result<(), String> {
@@ -23,15 +25,18 @@ async fn main() -> Result<(), String> {
     .to_logger("tessera-control")
     .map_err(|e| format!("failed to create logger: {e}"))?;
 
-    let bind_address: SocketAddr = BIND_ADDRESS
+    let bind = std::env::var("TESSERA_BIND").unwrap_or_else(|_| DEFAULT_BIND.to_string());
+    let bind_address: SocketAddr = bind
         .parse()
-        .map_err(|e| format!("invalid bind address {BIND_ADDRESS}: {e}"))?;
+        .map_err(|e| format!("invalid bind address {bind}: {e}"))?;
     let config = ConfigDropshot {
         bind_address,
         ..Default::default()
     };
 
-    let context = ControlContext::new(Arc::new(MemoryStore::new()));
+    let db = std::env::var("TESSERA_DB").unwrap_or_else(|_| DEFAULT_DB.to_string());
+    let store = SqliteStore::open(&db).map_err(|e| format!("failed to open store {db}: {e}"))?;
+    let context = ControlContext::new(Arc::new(store));
 
     let server = ServerBuilder::new(api(), context, log)
         .config(config)
