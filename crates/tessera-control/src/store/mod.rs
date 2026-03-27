@@ -23,7 +23,7 @@ pub use memory::MemoryStore;
 pub use sqlite::SqliteStore;
 
 use anyhow::Result;
-use tessera_types::{Node, NodeId};
+use tessera_types::{Node, NodeId, Workload, WorkloadId};
 
 /// Persistence for the control plane.
 ///
@@ -39,4 +39,16 @@ pub trait Store: Send + Sync + 'static {
 
     /// Insert a node, or replace it if its id already exists.
     fn upsert_node(&self, node: &Node) -> Result<()>;
+
+    /// Every workload, oldest creation first.
+    fn list_workloads(&self) -> Result<Vec<Workload>>;
+
+    /// One workload by id, or `None` if it does not exist.
+    fn get_workload(&self, id: WorkloadId) -> Result<Option<Workload>>;
+
+    /// Insert a workload, or replace it if its id already exists.
+    fn upsert_workload(&self, workload: &Workload) -> Result<()>;
+
+    /// Remove a workload. Returns whether a row was actually deleted.
+    fn delete_workload(&self, id: WorkloadId) -> Result<bool>;
 }
