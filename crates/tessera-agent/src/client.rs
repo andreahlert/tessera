@@ -1,0 +1,58 @@
+//! HTTP client for the control-plane API.
+//!
+//! Every call the agent makes to the control plane goes through
+//! [`ControlClient`]. Keeping it in one place means retry and error handling
+//! have a single home.
+
+use anyhow::{Context, Result};
+use tessera_types::{Node, RegisterNodeRequest};
+
+/// A client for one control plane.
+#[derive(Clone)]
+pub struct ControlClient {
+    base_url: String,
+    http: reqwest::Client,
+}
+
+impl ControlClient {
+    /// Build a client targeting the control plane at `base_url`.
+    ///
+    /// A trailing slash on `base_url` is tolerated and stripped.
+    pub fn new(base_url: impl Into<String>) -> Self {
+        let base_url = base_url.into().trim_end_matches('/').to_string();
+        Self {
+            base_url,
+            http: reqwest::Client::new(),
+        }
+    }
+
+    /// Register this node with the control plane and return the node record,
+    /// including the id the control plane assigned.
+    pub async fn register(&self, req: &RegisterNodeRequest) -> Result<Node> {
+        let url = format!("{}/nodes", self.base_url);
+        let response = self
+            .http
+            .post(&url)
+            .json(req)
+            .send()
+            .await
+            .with_context(|| format!("POST {url}"))?
+            .error_for_status()
+            .context("control plane rejected registration")?;
+        response
+            .json::<Node>()
+            .await
+            .context("decoding the registered node")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_strips_a_trailing_slash() {
+        let client = ControlClient::new("http://127.0.0.1:7000/");
+        assert_eq!(client.base_url, "http://127.0.0.1:7000");
+    }
+}

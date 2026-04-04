@@ -1,0 +1,28 @@
+[package]
+name = "tessera-agent"
+version = "0.1.0"
+description = "Tessera data-plane agent: runs on each node, heartbeats and executes workloads."
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "tessera_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tessera-agent"
+path = "src/main.rs"
+
+[dependencies]
+tessera-types.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
