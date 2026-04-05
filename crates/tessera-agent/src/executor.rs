@@ -117,11 +117,13 @@ impl ProcessExecutor {
     pub fn start(&self, workload: &Workload) -> Result<()> {
         let mut running = self.running.lock().expect("executor mutex poisoned");
         if running.contains_key(&workload.id) {
+            tracing::debug!(workload = %workload.id, "workload already running, skipping start");
             return Ok(());
         }
-        let child =
-            spawn(&workload.spec).with_context(|| format!("starting workload {}", workload.id))?;
+        let child = spawn(&workload.spec)
+            .with_context(|| format!("failed to spawn workload {} (command: {})", workload.id, workload.spec.command))?;
         running.insert(workload.id, child);
+        tracing::info!(workload = %workload.id, command = %workload.spec.command, "started workload");
         Ok(())
     }
 
@@ -131,7 +133,8 @@ impl ProcessExecutor {
     pub fn stop(&self, id: WorkloadId) -> Result<()> {
         let mut running = self.running.lock().expect("executor mutex poisoned");
         if let Some(mut child) = running.remove(&id) {
-            child.start_kill().context("killing workload process")?;
+            child.start_kill().with_context(|| format!("failed to kill workload {id}"))?;
+            tracing::info!(workload = %id, "stopped workload");
         }
         Ok(())
     }
