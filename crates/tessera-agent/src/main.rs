@@ -1,7 +1,10 @@
 //! `tessera-agent` binary entry point.
 
+use std::time::Duration;
+
 use anyhow::Result;
 use clap::Parser;
+use tessera_agent::agent::run_heartbeat;
 use tessera_agent::client::ControlClient;
 use tessera_types::RegisterNodeRequest;
 
@@ -20,6 +23,10 @@ struct Args {
     /// Address the control plane can associate with this node.
     #[arg(long, env = "TESSERA_NODE_ADDRESS", default_value = "127.0.0.1:0")]
     address: String,
+
+    /// Seconds between heartbeats.
+    #[arg(long, env = "TESSERA_HEARTBEAT_SECS", default_value_t = 5)]
+    heartbeat_secs: u64,
 }
 
 #[tokio::main]
@@ -41,6 +48,8 @@ async fn main() -> Result<()> {
         })
         .await?;
     tracing::info!(node_id = %node.id, name = %node.name, "registered with control plane");
+
+    run_heartbeat(client, node.id, Duration::from_secs(args.heartbeat_secs)).await;
 
     Ok(())
 }
