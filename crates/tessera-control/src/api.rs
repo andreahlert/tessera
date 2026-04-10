@@ -111,6 +111,35 @@ async fn node_heartbeat(
     Ok(HttpResponseUpdatedNoContent())
 }
 
+/// `GET /nodes/{node_id}/assignments` — workloads placed on this node.
+///
+/// The agent polls this to learn what it should be running. The control plane
+/// returns every workload assigned to the node regardless of state; the agent
+/// decides what to do with each (start a `Scheduled` one, tear down a
+/// `Stopping` one).
+#[endpoint {
+    method = GET,
+    path = "/nodes/{node_id}/assignments",
+    tags = ["nodes"],
+}]
+async fn node_assignments(
+    rqctx: RequestContext<ControlContext>,
+    path: Path<NodePath>,
+) -> Result<HttpResponseOk<Vec<Workload>>, HttpError> {
+    let id = parse_node_id(&path.into_inner().node_id)?;
+    let store = &rqctx.context().store;
+    if store.get_node(id).map_err(internal_error)?.is_none() {
+        return Err(HttpError::for_not_found(None, format!("no node {id}")));
+    }
+    let assigned = store
+        .list_workloads()
+        .map_err(internal_error)?
+        .into_iter()
+        .filter(|w| w.assigned_node == Some(id))
+        .collect();
+    Ok(HttpResponseOk(assigned))
+}
+
 /// Parse a node id from a path segment, accepting the `node-` prefixed form.
 fn parse_node_id(raw: &str) -> Result<NodeId, HttpError> {
     raw.parse()
@@ -233,6 +262,7 @@ pub fn api() -> ApiDescription<ControlContext> {
     api.register(register_node).expect("register_node registration");
     api.register(get_node).expect("get_node registration");
     api.register(node_heartbeat).expect("node_heartbeat registration");
+    api.register(node_assignments).expect("node_assignments registration");
     api.register(list_workloads).expect("list_workloads registration");
     api.register(create_workload).expect("create_workload registration");
     api.register(get_workload).expect("get_workload registration");
