@@ -5,7 +5,7 @@
 //! have a single home.
 
 use anyhow::{Context, Result};
-use tessera_types::{Node, NodeId, RegisterNodeRequest};
+use tessera_types::{Node, NodeId, RegisterNodeRequest, Workload};
 
 /// A client for one control plane.
 #[derive(Clone)]
@@ -43,6 +43,23 @@ impl ControlClient {
             .json::<Node>()
             .await
             .context("decoding the registered node")
+    }
+
+    /// Fetch the workloads the control plane has placed on `node_id`.
+    pub async fn assignments(&self, node_id: NodeId) -> Result<Vec<Workload>> {
+        let url = format!("{}/nodes/{}/assignments", self.base_url, node_id.as_uuid());
+        let response = self
+            .http
+            .get(&url)
+            .send()
+            .await
+            .with_context(|| format!("GET {url}"))?
+            .error_for_status()
+            .context("control plane rejected assignments query")?;
+        response
+            .json::<Vec<Workload>>()
+            .await
+            .context("decoding assignments")
     }
 
     /// Send a heartbeat for `node_id`, telling the control plane the node is
