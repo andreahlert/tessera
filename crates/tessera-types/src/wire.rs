@@ -8,7 +8,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::workload::WorkloadSpec;
+use crate::workload::{WorkloadSpec, WorkloadState};
 
 /// Body of `POST /nodes`: what an agent supplies to register itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -26,4 +26,18 @@ pub struct CreateWorkloadRequest {
     pub name: String,
     /// What to run.
     pub spec: WorkloadSpec,
+}
+
+/// Body of `POST /workloads/{id}/status`: an agent reporting what it observes.
+///
+/// The agent does not command the control plane through the state machine; it
+/// reports the state its local process is in, and the control plane advances
+/// the workload toward that observation along legal edges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct WorkloadStatusReport {
+    /// The state the agent observes the workload to be in.
+    pub state: WorkloadState,
+    /// Why it failed, when `state` is `Failed`.
+    #[serde(default)]
+    pub error: Option<String>,
 }

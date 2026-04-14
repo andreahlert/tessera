@@ -13,5 +13,5 @@ pub mod workload;
 pub use ids::{NodeId, WorkloadId};
 pub use node::{Node, NodeState};
 pub use state::TransitionError;
-pub use wire::{CreateWorkloadRequest, RegisterNodeRequest};
+pub use wire::{CreateWorkloadRequest, RegisterNodeRequest, WorkloadStatusReport};
 pub use workload::{Workload, WorkloadSpec, WorkloadState};

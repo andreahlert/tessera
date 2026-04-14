@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use tessera_types::{
     CreateWorkloadRequest, Node, NodeId, NodeState, RegisterNodeRequest, Workload, WorkloadId,
+    WorkloadStatusReport,
 };
 
 use crate::context::ControlContext;
@@ -246,6 +247,36 @@ async fn delete_workload(
     }
 }
 
+/// `POST /workloads/{workload_id}/status` — an agent reports observed state.
+///
+/// The agent calls this as it watches its local process: the workload came
+/// up, exited cleanly, or failed. The control plane advances the workload
+/// toward the reported state along legal edges; a report that would rewind
+/// the lifecycle is refused.
+#[endpoint {
+    method = POST,
+    path = "/workloads/{workload_id}/status",
+    tags = ["workloads"],
+}]
+async fn report_workload_status(
+    rqctx: RequestContext<ControlContext>,
+    path: Path<WorkloadPath>,
+    body: TypedBody<WorkloadStatusReport>,
+) -> Result<HttpResponseOk<Workload>, HttpError> {
+    let id = parse_workload_id(&path.into_inner().workload_id)?;
+    let report = body.into_inner();
+    let store = &rqctx.context().store;
+    let mut workload = store
+        .get_workload(id)
+        .map_err(internal_error)?
+        .ok_or_else(|| HttpError::for_not_found(None, format!("no workload {id}")))?;
+    workload
+        .report_observed(report.state, report.error, chrono::Utc::now())
+        .map_err(|e| HttpError::for_bad_request(None, e.to_string()))?;
+    store.upsert_workload(&workload).map_err(internal_error)?;
+    Ok(HttpResponseOk(workload))
+}
+
 /// Map any store/internal failure to a 500.
 fn internal_error(e: anyhow::Error) -> HttpError {
     HttpError::for_internal_error(e.to_string())
@@ -267,6 +298,8 @@ pub fn api() -> ApiDescription<ControlContext> {
     api.register(create_workload).expect("create_workload registration");
     api.register(get_workload).expect("get_workload registration");
     api.register(delete_workload).expect("delete_workload registration");
+    api.register(report_workload_status)
+        .expect("report_workload_status registration");
     api
 }
 
