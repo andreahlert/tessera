@@ -5,6 +5,7 @@
 //! has died, so this loop is what keeps a healthy node from being mistaken for
 //! a dead one.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -35,10 +36,10 @@ pub async fn run_heartbeat(client: ControlClient, node_id: NodeId, interval: Dur
 
 /// Poll for assignments on `interval` and keep local processes in step.
 ///
-/// Each pass fetches what the control plane has placed on this node and brings
-/// the local executor in line: a placed workload that is not running gets
-/// started, a `Stopping` one gets killed. A failed pass is logged and the loop
-/// continues.
+/// Each pass fetches what the control plane has placed on this node, brings
+/// the local executor in line (a placed workload that is not running gets
+/// started, a `Stopping` one gets killed) and reports back what it observes.
+/// A failed pass is logged and the loop continues.
 pub async fn run_workload_loop(
     client: ControlClient,
     executor: Arc<Executor>,
@@ -55,35 +56,91 @@ pub async fn run_workload_loop(
 }
 
 /// One assignment-sync pass.
+///
+/// The pass reaps exited processes first, so a workload whose process is gone
+/// is reported and is not mistaken for one that still needs starting on the
+/// same pass. It then walks the assignments, starting, stopping and reporting
+/// as the placed state requires.
 async fn sync_workloads(
     client: &ControlClient,
     executor: &Executor,
     node_id: NodeId,
 ) -> Result<()> {
+    // Reap first: an exited process must not be seen as "running, restart it"
+    // by the assignment loop below.
+    let mut just_exited = HashSet::new();
+    for exit in executor.reap() {
+        just_exited.insert(exit.id);
+        let (state, error) = if exit.success {
+            (WorkloadState::Stopped, None)
+        } else {
+            (WorkloadState::Failed, Some(exit.failure_reason()))
+        };
+        report(client, exit.id, state, error).await;
+    }
+
     let assignments = client.assignments(node_id).await?;
     for workload in &assignments {
         match workload.state {
-            // Placed and meant to run: ensure a process exists.
+            // Placed and meant to run: ensure a process exists, then report.
             WorkloadState::Scheduled
             | WorkloadState::Provisioning
             | WorkloadState::Running => {
-                if !executor.is_running(workload.id) {
-                    if let Err(error) = executor.start(workload) {
-                        tracing::error!(
-                            workload = %workload.id,
-                            error = %error,
-                            "failed to start workload"
-                        );
+                // A workload reaped this pass has just been reported terminal;
+                // do not restart it from a now-stale assignment.
+                if just_exited.contains(&workload.id) {
+                    continue;
+                }
+                if executor.is_running(workload.id) {
+                    // Process is up; pull the control plane forward to Running.
+                    if workload.state != WorkloadState::Running {
+                        report(client, workload.id, WorkloadState::Running, None).await;
                     }
+                } else if let Err(error) = executor.start(workload) {
+                    tracing::error!(
+                        workload = %workload.id,
+                        error = %error,
+                        "failed to start workload"
+                    );
+                    report(
+                        client,
+                        workload.id,
+                        WorkloadState::Failed,
+                        Some(error.to_string()),
+                    )
+                    .await;
                 }
             }
-            // Meant to stop: kill the process.
+            // Meant to stop: kill the process and report it stopped. The kill
+            // removes the child from the executor, so `reap` will not see it;
+            // this report is the only signal the control plane gets.
             WorkloadState::Stopping => {
                 executor.stop(workload.id)?;
+                report(client, workload.id, WorkloadState::Stopped, None).await;
             }
             // Terminal or not yet placed here: nothing for the executor to do.
             WorkloadState::Pending | WorkloadState::Stopped | WorkloadState::Failed => {}
         }
     }
     Ok(())
+}
+
+/// Report an observed state, logging rather than failing the pass on error.
+///
+/// A status report is best-effort: if it does not land, the next pass
+/// observes the same fact and reports it again, so a dropped report is
+/// self-healing and must not take the sync loop down.
+async fn report(
+    client: &ControlClient,
+    workload_id: tessera_types::WorkloadId,
+    state: WorkloadState,
+    error: Option<String>,
+) {
+    if let Err(error) = client.report_status(workload_id, state, error).await {
+        tracing::warn!(
+            workload = %workload_id,
+            error = %error,
+            "failed to report workload status"
+        );
+    }
 }
