@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use tessera_types::{Node, NodeId, WorkloadState};
+use tessera_types::{HealthPolicy, Node, NodeId, WorkloadState};
 
 use crate::store::Store;
 
@@ -36,27 +36,54 @@ pub struct ReconcileOutcome {
     pub scheduled: usize,
     /// Pending workloads left unplaced because no node could take them.
     pub unschedulable: usize,
+    /// Nodes whose observed health changed this pass.
+    pub reclassified: usize,
 }
 
 impl ReconcileOutcome {
     /// Whether the pass changed anything.
+    ///
+    /// `unschedulable` is not a change: it counts gaps the pass could not
+    /// close, and the store is left exactly as it was found.
     pub fn is_noop(&self) -> bool {
-        self.scheduled == 0
+        self.scheduled == 0 && self.reclassified == 0
     }
 }
 
 /// Run one reconciliation pass against `store`.
 ///
 /// `now` is threaded in rather than read from the clock so tests are
-/// deterministic and a pass has a single consistent timestamp.
-pub fn reconcile(store: &dyn Store, now: DateTime<Utc>) -> Result<ReconcileOutcome> {
-    let nodes = store.list_nodes()?;
+/// deterministic and a pass has a single consistent timestamp. `policy` sets
+/// the heartbeat-age thresholds used to reclassify node health.
+pub fn reconcile(
+    store: &dyn Store,
+    policy: &HealthPolicy,
+    now: DateTime<Utc>,
+) -> Result<ReconcileOutcome> {
+    let mut outcome = ReconcileOutcome::default();
+
+    // Reclassify node health from heartbeat age first, so a node that has
+    // just gone silent is not handed a workload later in the same pass.
+    let mut nodes = store.list_nodes()?;
+    for node in &mut nodes {
+        let observed = node.classify(now, policy);
+        if observed != node.state {
+            tracing::info!(
+                node = %node.id,
+                from = ?node.state,
+                to = ?observed,
+                "node health changed"
+            );
+            node.state = observed;
+            store.upsert_node(node)?;
+            outcome.reclassified += 1;
+        }
+    }
     let schedulable: Vec<&Node> = nodes.iter().filter(|n| n.state.is_schedulable()).collect();
 
     let mut workloads = store.list_workloads()?;
     let mut load = current_load(&workloads);
 
-    let mut outcome = ReconcileOutcome::default();
     for workload in &mut workloads {
         if workload.state != WorkloadState::Pending {
             continue;
@@ -88,17 +115,18 @@ pub fn reconcile(store: &dyn Store, now: DateTime<Utc>) -> Result<ReconcileOutco
 /// write to, so an operator's `POST /workloads` is picked up on the next tick.
 /// A failed pass is logged and the loop continues: one bad pass must not stop
 /// the control plane from converging later.
-pub async fn run_loop(store: Arc<dyn Store>, interval: Duration) {
+pub async fn run_loop(store: Arc<dyn Store>, policy: HealthPolicy, interval: Duration) {
     let mut ticker = tokio::time::interval(interval);
     loop {
         ticker.tick().await;
-        match reconcile(store.as_ref(), Utc::now()) {
+        match reconcile(store.as_ref(), &policy, Utc::now()) {
             Ok(outcome) if outcome.is_noop() => {
                 tracing::debug!("reconcile pass: converged")
             }
             Ok(outcome) => tracing::info!(
                 scheduled = outcome.scheduled,
                 unschedulable = outcome.unschedulable,
+                reclassified = outcome.reclassified,
                 "reconcile pass"
             ),
             Err(error) => tracing::error!(error = %error, "reconcile pass failed"),
@@ -134,7 +162,7 @@ fn least_loaded(nodes: &[&Node], load: &HashMap<NodeId, usize>) -> Option<NodeId
 mod tests {
     use super::*;
     use crate::store::MemoryStore;
-    use tessera_types::{Node, Workload, WorkloadSpec};
+    use tessera_types::{Node, NodeState, Workload, WorkloadSpec};
 
     fn pending(name: &str) -> Workload {
         Workload::new(name, WorkloadSpec::command("/bin/true"), Utc::now())
@@ -143,7 +171,7 @@ mod tests {
     #[test]
     fn an_empty_store_reconciles_to_nothing() {
         let store = MemoryStore::new();
-        assert!(reconcile(&store, Utc::now()).unwrap().is_noop());
+        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().is_noop());
     }
 
     #[test]
@@ -154,7 +182,7 @@ mod tests {
         let wl = pending("web");
         store.upsert_workload(&wl).unwrap();
 
-        let outcome = reconcile(&store, Utc::now()).unwrap();
+        let outcome = reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap();
         assert_eq!(outcome.scheduled, 1);
 
         let placed = store.get_workload(wl.id).unwrap().unwrap();
@@ -166,7 +194,7 @@ mod tests {
     fn a_pending_workload_with_no_node_is_unschedulable() {
         let store = MemoryStore::new();
         store.upsert_workload(&pending("web")).unwrap();
-        let outcome = reconcile(&store, Utc::now()).unwrap();
+        let outcome = reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap();
         assert_eq!(outcome.scheduled, 0);
         assert_eq!(outcome.unschedulable, 1);
     }
@@ -177,9 +205,9 @@ mod tests {
         store.upsert_node(&Node::register("alpha", "1", Utc::now())).unwrap();
         store.upsert_workload(&pending("web")).unwrap();
 
-        assert_eq!(reconcile(&store, Utc::now()).unwrap().scheduled, 1);
+        assert_eq!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().scheduled, 1);
         // Second pass: the gap is gone, so nothing happens.
-        assert!(reconcile(&store, Utc::now()).unwrap().is_noop());
+        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().is_noop());
     }
 
     #[test]
@@ -192,11 +220,42 @@ mod tests {
         store.upsert_workload(&pending("w1")).unwrap();
         store.upsert_workload(&pending("w2")).unwrap();
 
-        reconcile(&store, Utc::now()).unwrap();
+        reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap();
 
         let placed: Vec<_> = store.list_workloads().unwrap();
         let nodes: Vec<NodeId> = placed.iter().filter_map(|w| w.assigned_node).collect();
         assert_eq!(nodes.len(), 2);
         assert_ne!(nodes[0], nodes[1], "two workloads should land on two nodes");
+    }
+
+    #[test]
+    fn a_silent_node_is_reclassified_offline() {
+        let store = MemoryStore::new();
+        let registered = Utc::now();
+        let node = Node::register("alpha", "1", registered);
+        store.upsert_node(&node).unwrap();
+
+        // A pass run long after the last heartbeat sees the node as offline.
+        let now = registered + Duration::from_secs(120);
+        let outcome = reconcile(&store, &HealthPolicy::default(), now).unwrap();
+        assert_eq!(outcome.reclassified, 1);
+        assert!(!outcome.is_noop());
+
+        let stored = store.get_node(node.id).unwrap().unwrap();
+        assert_eq!(stored.state, NodeState::Offline);
+    }
+
+    #[test]
+    fn a_pending_workload_is_not_placed_on_a_silent_node() {
+        let store = MemoryStore::new();
+        let registered = Utc::now();
+        store.upsert_node(&Node::register("alpha", "1", registered)).unwrap();
+        store.upsert_workload(&pending("web")).unwrap();
+
+        // The node has gone offline; the workload has nowhere to go.
+        let now = registered + Duration::from_secs(120);
+        let outcome = reconcile(&store, &HealthPolicy::default(), now).unwrap();
+        assert_eq!(outcome.scheduled, 0);
+        assert_eq!(outcome.unschedulable, 1);
     }
 }

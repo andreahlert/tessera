@@ -44,7 +44,11 @@ async fn main() -> Result<(), String> {
 
     // The reconciler shares the store with the API handlers, so a workload
     // created over HTTP is converged on the next pass.
-    tokio::spawn(reconciler::run_loop(Arc::clone(&store), RECONCILE_INTERVAL));
+    tokio::spawn(reconciler::run_loop(
+        Arc::clone(&store),
+        tessera_types::HealthPolicy::default(),
+        RECONCILE_INTERVAL,
+    ));
 
     let context = ControlContext::new(store);
     let server = ServerBuilder::new(api(), context, log)
