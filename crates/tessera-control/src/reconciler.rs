@@ -16,16 +16,17 @@
 //! the action itself closes, so a second pass finds no gap. The tests assert
 //! this directly.
 //!
-//! This pass schedules `Pending` workloads. Detecting dead nodes and
-//! rescheduling their workloads is layered on later, in the same style.
+//! A pass reclassifies node health from heartbeat age, schedules `Pending`
+//! workloads, and evicts workloads off nodes that have gone offline so the
+//! same pass can place them again on a healthy node.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use tessera_types::{HealthPolicy, Node, NodeId, WorkloadState};
+use tessera_types::{HealthPolicy, Node, NodeId, NodeState, WorkloadState};
 
 use crate::store::Store;
 
@@ -34,10 +35,13 @@ use crate::store::Store;
 pub struct ReconcileOutcome {
     /// Pending workloads that were placed on a node this pass.
     pub scheduled: usize,
-    /// Pending workloads left unplaced because no node could take them.
+    /// Workloads left unplaced because no node could take them. Counts both
+    /// never-placed `Pending` workloads and ones evicted with nowhere to go.
     pub unschedulable: usize,
     /// Nodes whose observed health changed this pass.
     pub reclassified: usize,
+    /// Workloads failed off a node that went offline this pass.
+    pub evicted: usize,
 }
 
 impl ReconcileOutcome {
@@ -46,7 +50,7 @@ impl ReconcileOutcome {
     /// `unschedulable` is not a change: it counts gaps the pass could not
     /// close, and the store is left exactly as it was found.
     pub fn is_noop(&self) -> bool {
-        self.scheduled == 0 && self.reclassified == 0
+        self.scheduled == 0 && self.reclassified == 0 && self.evicted == 0
     }
 }
 
@@ -80,12 +84,43 @@ pub fn reconcile(
         }
     }
     let schedulable: Vec<&Node> = nodes.iter().filter(|n| n.state.is_schedulable()).collect();
+    let offline: HashSet<NodeId> = nodes
+        .iter()
+        .filter(|n| n.state == NodeState::Offline)
+        .map(|n| n.id)
+        .collect();
 
     let mut workloads = store.list_workloads()?;
+
+    // Evict workloads off offline nodes: fail and unbind each one, so the
+    // placement loop below treats it as work that needs a fresh home.
+    for workload in &mut workloads {
+        let on_offline_node = workload.state.is_placed()
+            && workload
+                .assigned_node
+                .is_some_and(|node| offline.contains(&node));
+        if on_offline_node {
+            let node = workload.assigned_node.expect("placed workload has a node");
+            workload.fail_node_lost(format!("node {node} went offline"), now)?;
+            store.upsert_workload(workload)?;
+            outcome.evicted += 1;
+            tracing::warn!(
+                workload = %workload.id,
+                node = %node,
+                "evicted workload from offline node"
+            );
+        }
+    }
+
     let mut load = current_load(&workloads);
 
     for workload in &mut workloads {
-        if workload.state != WorkloadState::Pending {
+        // Place never-scheduled workloads and ones evicted off a lost node.
+        // A `Failed` workload still bound to its node is an ordinary process
+        // failure and stays put; only an unbound one wants a fresh home.
+        let needs_placement = workload.state == WorkloadState::Pending
+            || (workload.state == WorkloadState::Failed && workload.assigned_node.is_none());
+        if !needs_placement {
             continue;
         }
         match least_loaded(&schedulable, &load) {
@@ -127,6 +162,7 @@ pub async fn run_loop(store: Arc<dyn Store>, policy: HealthPolicy, interval: Dur
                 scheduled = outcome.scheduled,
                 unschedulable = outcome.unschedulable,
                 reclassified = outcome.reclassified,
+                evicted = outcome.evicted,
                 "reconcile pass"
             ),
             Err(error) => tracing::error!(error = %error, "reconcile pass failed"),
@@ -243,6 +279,80 @@ mod tests {
 
         let stored = store.get_node(node.id).unwrap().unwrap();
         assert_eq!(stored.state, NodeState::Offline);
+    }
+
+    /// A workload running on `node`, used to set up rescheduling tests.
+    fn running_on(node: NodeId, t0: DateTime<Utc>) -> Workload {
+        let mut wl = pending("web");
+        wl.schedule_on(node, t0).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, t0).unwrap();
+        wl.transition_to(WorkloadState::Running, t0).unwrap();
+        wl
+    }
+
+    #[test]
+    fn a_workload_is_rescheduled_off_an_offline_node() {
+        let store = MemoryStore::new();
+        let t0 = Utc::now();
+        let now = t0 + Duration::from_secs(120);
+
+        let dead = Node::register("dead", "1", t0);
+        let mut healthy = Node::register("healthy", "2", t0);
+        healthy.last_heartbeat = Some(now); // still beating, stays online
+        store.upsert_node(&dead).unwrap();
+        store.upsert_node(&healthy).unwrap();
+
+        let wl = running_on(dead.id, t0);
+        store.upsert_workload(&wl).unwrap();
+
+        let outcome = reconcile(&store, &HealthPolicy::default(), now).unwrap();
+        assert_eq!(outcome.evicted, 1);
+        assert_eq!(outcome.scheduled, 1);
+
+        let placed = store.get_workload(wl.id).unwrap().unwrap();
+        assert_eq!(placed.state, WorkloadState::Scheduled);
+        assert_eq!(placed.assigned_node, Some(healthy.id));
+
+        // Second pass: the workload is settled on the healthy node.
+        assert!(reconcile(&store, &HealthPolicy::default(), now)
+            .unwrap()
+            .is_noop());
+    }
+
+    #[test]
+    fn a_process_failure_keeps_its_node_and_is_not_rescheduled() {
+        let store = MemoryStore::new();
+        let t0 = Utc::now();
+        let node = Node::register("alpha", "1", t0);
+        store.upsert_node(&node).unwrap();
+
+        let mut wl = running_on(node.id, t0);
+        wl.fail("exit 1", t0).unwrap(); // ordinary process failure
+        store.upsert_workload(&wl).unwrap();
+
+        let outcome = reconcile(&store, &HealthPolicy::default(), t0).unwrap();
+        assert_eq!(outcome.evicted, 0);
+        assert_eq!(outcome.scheduled, 0);
+
+        let after = store.get_workload(wl.id).unwrap().unwrap();
+        assert_eq!(after.state, WorkloadState::Failed);
+        assert_eq!(after.assigned_node, Some(node.id), "process failure stays put");
+    }
+
+    #[test]
+    fn an_evicted_workload_with_no_healthy_node_is_unschedulable() {
+        let store = MemoryStore::new();
+        let t0 = Utc::now();
+        let only = Node::register("only", "1", t0);
+        store.upsert_node(&only).unwrap();
+        store.upsert_workload(&running_on(only.id, t0)).unwrap();
+
+        // The only node goes offline; the evicted workload has nowhere to go.
+        let now = t0 + Duration::from_secs(120);
+        let outcome = reconcile(&store, &HealthPolicy::default(), now).unwrap();
+        assert_eq!(outcome.evicted, 1);
+        assert_eq!(outcome.unschedulable, 1);
+        assert_eq!(outcome.scheduled, 0);
     }
 
     #[test]
