@@ -33,6 +33,11 @@ struct Args {
     /// Seconds between assignment polls.
     #[arg(long, env = "TESSERA_POLL_SECS", default_value_t = 2)]
     poll_secs: u64,
+
+    /// Run workloads in a simulated executor instead of spawning real
+    /// processes. Useful for demos and for nodes with no binaries to run.
+    #[arg(long, env = "TESSERA_SIMULATED")]
+    simulated: bool,
 }
 
 #[tokio::main]
@@ -55,7 +60,12 @@ async fn main() -> Result<()> {
         .await?;
     tracing::info!(node_id = %node.id, name = %node.name, "registered with control plane");
 
-    let executor = Arc::new(Executor::new());
+    let executor = Arc::new(if args.simulated {
+        tracing::info!("running with the simulated executor; no processes will be spawned");
+        Executor::simulated()
+    } else {
+        Executor::process()
+    });
     let heartbeat = tokio::spawn(run_heartbeat(
         client.clone(),
         node.id,
