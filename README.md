@@ -48,16 +48,48 @@ Pending ─▶ Scheduled ─▶ Provisioning ─▶ Running
                           Failed ◀───▶  Stopping ─▶ Stopped
 ```
 
-## Status
+## Design records
 
-Work in progress. See `docs/rfd/` for the design records behind each decision.
+The reasoning behind each decision lives in `docs/rfd/`, in the Request for
+Discussion form Oxide uses:
+
+- [RFD 1: Tessera, a miniature control plane](docs/rfd/0001-tessera-a-miniature-control-plane.md)
+- [RFD 2: The workload state machine](docs/rfd/0002-workload-state-machine.md)
+- [RFD 3: Reconciliation, declarative convergence and idempotence](docs/rfd/0003-reconciliation-loop.md)
+- [RFD 4: Node health and failure detection](docs/rfd/0004-node-health-and-failure-detection.md)
 
 ## Building
 
 ```sh
 cargo build
-cargo nextest run   # or: cargo test
+cargo test          # unit tests plus the end-to-end HTTP test
 ```
+
+## Trying it out
+
+Start the control plane:
+
+```sh
+cargo run --bin tessera-control
+```
+
+Bring up an agent. `--simulated` runs workloads without spawning real
+processes, which is enough to watch the control loop work:
+
+```sh
+cargo run --bin tessera-agent -- --simulated --name node-a
+```
+
+Declare a workload and watch it converge, using `tesseractl`:
+
+```sh
+echo '{"name":"web","spec":{"command":"/bin/sleep","args":["3600"]}}' > web.json
+cargo run --bin tesseractl -- apply -f web.json
+cargo run --bin tesseractl -- get workloads
+```
+
+The workload starts `Pending`, the reconciler places it on the node, and the
+agent reports it `Running`. No step was commanded; the loop converged.
 
 ## License
 
