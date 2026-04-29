@@ -207,7 +207,9 @@ mod tests {
     #[test]
     fn an_empty_store_reconciles_to_nothing() {
         let store = MemoryStore::new();
-        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().is_noop());
+        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now())
+            .unwrap()
+            .is_noop());
     }
 
     #[test]
@@ -238,12 +240,21 @@ mod tests {
     #[test]
     fn reconcile_is_idempotent() {
         let store = MemoryStore::new();
-        store.upsert_node(&Node::register("alpha", "1", Utc::now())).unwrap();
+        store
+            .upsert_node(&Node::register("alpha", "1", Utc::now()))
+            .unwrap();
         store.upsert_workload(&pending("web")).unwrap();
 
-        assert_eq!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().scheduled, 1);
+        assert_eq!(
+            reconcile(&store, &HealthPolicy::default(), Utc::now())
+                .unwrap()
+                .scheduled,
+            1
+        );
         // Second pass: the gap is gone, so nothing happens.
-        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now()).unwrap().is_noop());
+        assert!(reconcile(&store, &HealthPolicy::default(), Utc::now())
+            .unwrap()
+            .is_noop());
     }
 
     #[test]
@@ -336,7 +347,11 @@ mod tests {
 
         let after = store.get_workload(wl.id).unwrap().unwrap();
         assert_eq!(after.state, WorkloadState::Failed);
-        assert_eq!(after.assigned_node, Some(node.id), "process failure stays put");
+        assert_eq!(
+            after.assigned_node,
+            Some(node.id),
+            "process failure stays put"
+        );
     }
 
     #[test]
@@ -359,7 +374,9 @@ mod tests {
     fn a_pending_workload_is_not_placed_on_a_silent_node() {
         let store = MemoryStore::new();
         let registered = Utc::now();
-        store.upsert_node(&Node::register("alpha", "1", registered)).unwrap();
+        store
+            .upsert_node(&Node::register("alpha", "1", registered))
+            .unwrap();
         store.upsert_workload(&pending("web")).unwrap();
 
         // The node has gone offline; the workload has nowhere to go.

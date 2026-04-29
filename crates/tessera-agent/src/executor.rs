@@ -119,8 +119,8 @@ impl ProcessExecutor {
         if running.contains_key(&workload.id) {
             return Ok(());
         }
-        let child = spawn(&workload.spec)
-            .with_context(|| format!("starting workload {}", workload.id))?;
+        let child =
+            spawn(&workload.spec).with_context(|| format!("starting workload {}", workload.id))?;
         running.insert(workload.id, child);
         Ok(())
     }

@@ -6,8 +6,8 @@
 //! so the two can never drift.
 
 use dropshot::{
-    endpoint, ApiDescription, HttpError, HttpResponseCreated, HttpResponseDeleted,
-    HttpResponseOk, HttpResponseUpdatedNoContent, Path, RequestContext, TypedBody,
+    endpoint, ApiDescription, HttpError, HttpResponseCreated, HttpResponseDeleted, HttpResponseOk,
+    HttpResponseUpdatedNoContent, Path, RequestContext, TypedBody,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -34,11 +34,7 @@ struct NodePath {
 async fn list_nodes(
     rqctx: RequestContext<ControlContext>,
 ) -> Result<HttpResponseOk<Vec<Node>>, HttpError> {
-    let nodes = rqctx
-        .context()
-        .store
-        .list_nodes()
-        .map_err(internal_error)?;
+    let nodes = rqctx.context().store.list_nodes().map_err(internal_error)?;
     Ok(HttpResponseOk(nodes))
 }
 
@@ -290,14 +286,21 @@ fn internal_error(e: anyhow::Error) -> HttpError {
 pub fn api() -> ApiDescription<ControlContext> {
     let mut api = ApiDescription::new();
     api.register(list_nodes).expect("list_nodes registration");
-    api.register(register_node).expect("register_node registration");
+    api.register(register_node)
+        .expect("register_node registration");
     api.register(get_node).expect("get_node registration");
-    api.register(node_heartbeat).expect("node_heartbeat registration");
-    api.register(node_assignments).expect("node_assignments registration");
-    api.register(list_workloads).expect("list_workloads registration");
-    api.register(create_workload).expect("create_workload registration");
-    api.register(get_workload).expect("get_workload registration");
-    api.register(delete_workload).expect("delete_workload registration");
+    api.register(node_heartbeat)
+        .expect("node_heartbeat registration");
+    api.register(node_assignments)
+        .expect("node_assignments registration");
+    api.register(list_workloads)
+        .expect("list_workloads registration");
+    api.register(create_workload)
+        .expect("create_workload registration");
+    api.register(get_workload)
+        .expect("get_workload registration");
+    api.register(delete_workload)
+        .expect("delete_workload registration");
     api.register(report_workload_status)
         .expect("report_workload_status registration");
     api

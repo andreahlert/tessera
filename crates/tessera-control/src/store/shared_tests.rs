@@ -21,7 +21,10 @@ fn upsert_replaces<S: Store>(store: S) {
     node.address = "10.0.0.2:9100".into();
     store.upsert_node(&node).unwrap();
     assert_eq!(store.list_nodes().unwrap().len(), 1);
-    assert_eq!(store.get_node(node.id).unwrap().unwrap().address, "10.0.0.2:9100");
+    assert_eq!(
+        store.get_node(node.id).unwrap().unwrap().address,
+        "10.0.0.2:9100"
+    );
 }
 
 fn get_unknown_is_none<S: Store>(store: S) {
@@ -52,7 +55,10 @@ fn workload_upsert_then_get<S: Store>(store: S) {
 fn workload_delete_reports_existence<S: Store>(store: S) {
     let wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
     store.upsert_workload(&wl).unwrap();
-    assert!(store.delete_workload(wl.id).unwrap(), "first delete hits a row");
+    assert!(
+        store.delete_workload(wl.id).unwrap(),
+        "first delete hits a row"
+    );
     assert!(
         !store.delete_workload(wl.id).unwrap(),
         "second delete finds nothing"
@@ -67,7 +73,11 @@ fn workload_get_unknown_is_none<S: Store>(store: S) {
 fn workload_list_ordered_by_creation<S: Store>(store: S) {
     let t0 = Utc::now();
     let older = Workload::new("a", WorkloadSpec::command("/a"), t0);
-    let newer = Workload::new("b", WorkloadSpec::command("/b"), t0 + chrono::Duration::seconds(10));
+    let newer = Workload::new(
+        "b",
+        WorkloadSpec::command("/b"),
+        t0 + chrono::Duration::seconds(10),
+    );
     store.upsert_workload(&newer).unwrap();
     store.upsert_workload(&older).unwrap();
     let listed = store.list_workloads().unwrap();

@@ -85,7 +85,11 @@ pub struct Node {
 impl Node {
     /// Create a freshly registered node. It starts `Online` with the
     /// registration counting as its first heartbeat.
-    pub fn register(name: impl Into<String>, address: impl Into<String>, now: DateTime<Utc>) -> Self {
+    pub fn register(
+        name: impl Into<String>,
+        address: impl Into<String>,
+        now: DateTime<Utc>,
+    ) -> Self {
         Self {
             id: NodeId::new(),
             name: name.into(),

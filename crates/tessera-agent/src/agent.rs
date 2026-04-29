@@ -83,9 +83,7 @@ async fn sync_workloads(
     for workload in &assignments {
         match workload.state {
             // Placed and meant to run: ensure a process exists, then report.
-            WorkloadState::Scheduled
-            | WorkloadState::Provisioning
-            | WorkloadState::Running => {
+            WorkloadState::Scheduled | WorkloadState::Provisioning | WorkloadState::Running => {
                 // A workload reaped this pass has just been reported terminal;
                 // do not restart it from a now-stale assignment.
                 if just_exited.contains(&workload.id) {

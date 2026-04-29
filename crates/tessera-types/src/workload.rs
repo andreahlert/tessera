@@ -285,8 +285,14 @@ mod tests {
     #[test]
     fn transition_to_enforces_the_state_machine() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
-        assert!(wl.transition_to(WorkloadState::Running, Utc::now()).is_err());
-        assert_eq!(wl.state, WorkloadState::Pending, "rejected move leaves state intact");
+        assert!(wl
+            .transition_to(WorkloadState::Running, Utc::now())
+            .is_err());
+        assert_eq!(
+            wl.state,
+            WorkloadState::Pending,
+            "rejected move leaves state intact"
+        );
     }
 
     #[test]
@@ -302,7 +308,8 @@ mod tests {
     fn fail_records_the_reason() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
-        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now())
+            .unwrap();
         wl.fail("exec format error", Utc::now()).unwrap();
         assert_eq!(wl.state, WorkloadState::Failed);
         assert_eq!(wl.last_error.as_deref(), Some("exec format error"));
@@ -322,7 +329,8 @@ mod tests {
     fn rescheduling_clears_the_prior_error() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
-        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now())
+            .unwrap();
         wl.fail("node lost", Utc::now()).unwrap();
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
         assert!(wl.last_error.is_none());
@@ -333,7 +341,8 @@ mod tests {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
         // The agent sees a live process; the control plane still has Scheduled.
-        wl.report_observed(WorkloadState::Running, None, Utc::now()).unwrap();
+        wl.report_observed(WorkloadState::Running, None, Utc::now())
+            .unwrap();
         assert_eq!(wl.state, WorkloadState::Running);
     }
 
@@ -341,7 +350,8 @@ mod tests {
     fn report_observed_matching_state_is_a_noop() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
-        wl.report_observed(WorkloadState::Scheduled, None, Utc::now()).unwrap();
+        wl.report_observed(WorkloadState::Scheduled, None, Utc::now())
+            .unwrap();
         assert_eq!(wl.state, WorkloadState::Scheduled);
     }
 
@@ -349,7 +359,8 @@ mod tests {
     fn report_observed_failed_records_the_error() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
-        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now())
+            .unwrap();
         wl.report_observed(WorkloadState::Failed, Some("exit 1".into()), Utc::now())
             .unwrap();
         assert_eq!(wl.state, WorkloadState::Failed);
@@ -360,8 +371,10 @@ mod tests {
     fn report_observed_never_rewinds() {
         let mut wl = Workload::new("web", WorkloadSpec::command("/bin/web"), Utc::now());
         wl.schedule_on(NodeId::new(), Utc::now()).unwrap();
-        wl.transition_to(WorkloadState::Provisioning, Utc::now()).unwrap();
-        wl.transition_to(WorkloadState::Running, Utc::now()).unwrap();
+        wl.transition_to(WorkloadState::Provisioning, Utc::now())
+            .unwrap();
+        wl.transition_to(WorkloadState::Running, Utc::now())
+            .unwrap();
         assert!(wl
             .report_observed(WorkloadState::Scheduled, None, Utc::now())
             .is_err());

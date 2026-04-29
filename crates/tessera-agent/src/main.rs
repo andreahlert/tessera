@@ -15,7 +15,11 @@ use tessera_types::RegisterNodeRequest;
 #[command(name = "tessera-agent", about = "Tessera data-plane agent")]
 struct Args {
     /// Base URL of the control plane.
-    #[arg(long, env = "TESSERA_CONTROL_URL", default_value = "http://127.0.0.1:7000")]
+    #[arg(
+        long,
+        env = "TESSERA_CONTROL_URL",
+        default_value = "http://127.0.0.1:7000"
+    )]
     control_url: String,
 
     /// Name to register this node under.
