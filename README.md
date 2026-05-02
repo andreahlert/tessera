@@ -91,6 +91,38 @@ cargo run --bin tesseractl -- get workloads
 The workload starts `Pending`, the reconciler places it on the node, and the
 agent reports it `Running`. No step was commanded; the loop converged.
 
+## Architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                      Control Plane                           │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐  │
+│  │   HTTP API   │  │  SQLite Store│  │  Reconciler Loop │  │
+│  │  (Dropshot)  │  │              │  │   (2 s interval) │  │
+│  └──────────────┘  └──────────────┘  └──────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+                              │
+        ┌─────────────────────┼─────────────────────┐
+        ▼                     ▼                     ▼
+┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+│  Agent A     │      │  Agent B     │      │  Agent C     │
+│  heartbeat   │      │  heartbeat   │      │  heartbeat   │
+│  executor    │      │  executor    │      │  executor    │
+└──────────────┘      └──────────────┘      └──────────────┘
+```
+
+## Observability
+
+Every component emits `tracing` spans:
+
+- **API handlers** log request method, path, and status.
+- **Store operations** log the query and duration.
+- **Reconciler passes** log the number of nodes evaluated, workloads placed,
+  and nodes marked offline.
+- **Agent loops** log heartbeat results and workload sync outcomes.
+
+Set `RUST_LOG=tessera=debug` to see the control loop converge in real time.
+
 ## License
 
 MPL-2.0.
