@@ -84,6 +84,7 @@ impl SqliteStore {
 type NodeRow = (String, String, String, String, String, Option<String>);
 
 impl Store for SqliteStore {
+    #[tracing::instrument(level = "debug", skip(self))]
     fn list_nodes(&self) -> Result<Vec<Node>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
@@ -98,6 +99,7 @@ impl Store for SqliteStore {
         Ok(out)
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn get_node(&self, id: NodeId) -> Result<Option<Node>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
@@ -111,6 +113,7 @@ impl Store for SqliteStore {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn upsert_node(&self, node: &Node) -> Result<()> {
         let conn = self.lock_conn();
         conn.execute(
@@ -134,6 +137,7 @@ impl Store for SqliteStore {
         Ok(())
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn list_workloads(&self) -> Result<Vec<Workload>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
@@ -148,6 +152,7 @@ impl Store for SqliteStore {
         Ok(out)
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn get_workload(&self, id: WorkloadId) -> Result<Option<Workload>> {
         let conn = self.lock_conn();
         let mut stmt = conn.prepare(
@@ -161,6 +166,7 @@ impl Store for SqliteStore {
         }
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn upsert_workload(&self, workload: &Workload) -> Result<()> {
         let conn = self.lock_conn();
         let spec = serde_json::to_string(&workload.spec).context("serializing workload spec")?;
@@ -190,6 +196,7 @@ impl Store for SqliteStore {
         Ok(())
     }
 
+    #[tracing::instrument(level = "debug", skip(self))]
     fn delete_workload(&self, id: WorkloadId) -> Result<bool> {
         let conn = self.lock_conn();
         let affected = conn.execute(
