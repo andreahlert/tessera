@@ -32,6 +32,16 @@ pub struct WorkloadSpec {
     pub env: BTreeMap<String, String>,
 }
 
+impl Default for WorkloadSpec {
+    fn default() -> Self {
+        Self {
+            command: String::new(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+        }
+    }
+}
+
 impl WorkloadSpec {
     /// A spec that runs `command` with no arguments and no extra environment.
     pub fn command(command: impl Into<String>) -> Self {
@@ -299,6 +309,14 @@ mod tests {
         ] {
             assert!(!s.is_terminal());
         }
+    }
+
+    #[test]
+    fn default_spec_has_empty_command() {
+        let spec = WorkloadSpec::default();
+        assert!(spec.command.is_empty());
+        assert!(spec.args.is_empty());
+        assert!(spec.env.is_empty());
     }
 
     #[test]
