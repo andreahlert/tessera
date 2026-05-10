@@ -283,6 +283,28 @@ async fn report_workload_status(
     Ok(HttpResponseOk(workload))
 }
 
+/// `GET /health` — liveness probe for load balancers and orchestrators.
+///
+/// Returns `200 OK` with a minimal JSON body when the control plane is
+/// responsive. The store is not queried: a node that is alive but has lost
+/// its database should still respond here so an operator can investigate.
+#[endpoint {
+    method = GET,
+    path = "/health",
+    tags = ["health"],
+}]
+async fn health_check(
+    _rqctx: RequestContext<ControlContext>,
+) -> Result<HttpResponseOk<HealthResponse>, HttpError> {
+    Ok(HttpResponseOk(HealthResponse { status: "ok".into() }))
+}
+
+/// Body returned by `GET /health`.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
+struct HealthResponse {
+    status: String,
+}
+
 /// Map any store/internal failure to a 500.
 fn internal_error(e: anyhow::Error) -> HttpError {
     HttpError::for_internal_error(e.to_string())
@@ -313,6 +335,7 @@ pub fn api() -> ApiDescription<ControlContext> {
         .expect("delete_workload registration");
     api.register(report_workload_status)
         .expect("report_workload_status registration");
+    api.register(health_check).expect("health_check registration");
     api
 }
 
@@ -342,4 +365,5 @@ mod tests {
         assert_eq!(parse_workload_id(&id.as_uuid().to_string()).unwrap(), id);
         assert!(parse_workload_id("nope").is_err());
     }
+
 }
