@@ -20,7 +20,7 @@ use crate::ids::{NodeId, WorkloadId};
 /// Deliberately minimal: a command line and an environment. A real system
 /// would carry an image reference, resource limits and mounts; keeping the
 /// spec small keeps the agent's executor honest and testable.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Default)]
 pub struct WorkloadSpec {
     /// Executable to run.
     pub command: String,
@@ -30,16 +30,6 @@ pub struct WorkloadSpec {
     /// Extra environment variables for the process.
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-}
-
-impl Default for WorkloadSpec {
-    fn default() -> Self {
-        Self {
-            command: String::new(),
-            args: Vec::new(),
-            env: BTreeMap::new(),
-        }
-    }
 }
 
 impl WorkloadSpec {
