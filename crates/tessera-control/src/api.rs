@@ -296,7 +296,9 @@ async fn report_workload_status(
 async fn health_check(
     _rqctx: RequestContext<ControlContext>,
 ) -> Result<HttpResponseOk<HealthResponse>, HttpError> {
-    Ok(HttpResponseOk(HealthResponse { status: "ok".into() }))
+    Ok(HttpResponseOk(HealthResponse {
+        status: "ok".into(),
+    }))
 }
 
 /// Body returned by `GET /health`.
@@ -335,7 +337,8 @@ pub fn api() -> ApiDescription<ControlContext> {
         .expect("delete_workload registration");
     api.register(report_workload_status)
         .expect("report_workload_status registration");
-    api.register(health_check).expect("health_check registration");
+    api.register(health_check)
+        .expect("health_check registration");
     api
 }
 
@@ -365,5 +368,4 @@ mod tests {
         assert_eq!(parse_workload_id(&id.as_uuid().to_string()).unwrap(), id);
         assert!(parse_workload_id("nope").is_err());
     }
-
 }
